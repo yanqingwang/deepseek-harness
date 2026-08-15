@@ -12,7 +12,6 @@ import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
 import { delimiter, extname, isAbsolute, resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import * as nodePty from 'node-pty'
 import type { IPtyForkOptions } from 'node-pty'
 import { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type {
@@ -164,6 +163,23 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
       throw new Error('subprocess-local: terminal argv must contain a program')
     }
     spec.signal?.throwIfAborted()
+
+    // Dynamic import avoids a crash at module-load time when node-pty's
+    // native binding (pty.node) is missing — e.g. on linux-x64 where
+    // node-pty 1.1.0 does not ship prebuilts.
+    let nodePty: typeof import('node-pty')
+    try {
+      nodePty = await import('node-pty')
+    } catch (err) {
+      throw new Error(
+        `subprocess-local: failed to load node-pty native binding (pty.node).\n` +
+        `This platform (${process.platform}-${process.arch}) may lack a prebuilt binary.\n` +
+        `Install build tools (python3, make, g++) so node-pty can compile from source,\n` +
+        `or use a platform with prebuilts (darwin-*, win32-*).\n` +
+        `Original error: ${err instanceof Error ? err.message : err}`,
+      )
+    }
+
     const options: IPtyForkOptions = {
       name: 'dumb',
       rows: spec.rows,
